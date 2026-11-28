@@ -3,7 +3,7 @@
 #SBATCH --output=task1_%j.out
 #SBATCH --error=task1_%j.err
 #SBATCH --partition=instruction
-#SBATCH --time=00:20:00
+#SBATCH --time=00:40:00
 #SBATCH --mem=16G
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
