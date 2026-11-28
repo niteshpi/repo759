@@ -13,6 +13,10 @@ module load nvidia/cuda
 
 nvcc task1.cu matmul.cu -Xcompiler -O3 -Xcompiler -Wall -Xptxas -O3 -std=c++17 -o task1
 
+# Warm-up run (output discarded): absorbs one-time GPU startup cost
+# (e.g. kernel JIT compilation) so the first timed run is not inflated.
+./task1 32 1024 > /dev/null
+
 # Scaling sweep for part (c): n = 2^5 ... 2^14 for two block sizes.
 # Each line of task1_<tpb>.dat is: n time_ms
 for tpb in 1024 256; do
