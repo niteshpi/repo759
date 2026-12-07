@@ -110,6 +110,18 @@ int main(int argc, char* argv[]) {
         baseB[i] = static_cast<int8_t>(dist(rng));
     }
 
+    // Untimed warm-up on a 1x1 matrix: the first kernel launch in a process
+    // pays one-time costs (e.g. loading the GPU code), which would otherwise
+    // be charged to whichever type is timed first.
+    {
+        int* w = nullptr;
+        CUDA_CHECK(cudaMallocManaged(&w, 3 * sizeof(int)));
+        w[0] = w[1] = 1;
+        matmul_1(w, w + 1, w + 2, 1, 1);
+        CUDA_CHECK(cudaGetLastError());
+        CUDA_CHECK(cudaFree(w));
+    }
+
     run<int>(matmul_1, baseA, baseB, n, block_dim);
     run<float>(matmul_2, baseA, baseB, n, block_dim);
     run<double>(matmul_3, baseA, baseB, n, block_dim);
