@@ -42,5 +42,5 @@ for bd in 4 8 16 32; do
 done
 
 # Correctness check with n not a multiple of block_dim.
-echo "check n=1000 bd=32 (first/last must match across int, float, double):"
+echo "check n=1000 bd=32 (float and double first/last should agree closely):"
 ./task1 1000 32

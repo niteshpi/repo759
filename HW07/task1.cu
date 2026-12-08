@@ -1,12 +1,13 @@
 #include "matmul.cuh"
 
 #include <cuda_runtime.h>
-#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <iomanip>
 #include <iostream>
 #include <random>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 // Checks a CUDA call; on failure prints the error and exits.
@@ -32,11 +33,12 @@ static void prefetch_to_device(const void* ptr, size_t bytes, int device) {
 #endif
 }
 
-// Runs one matmul_* function on n x n managed matrices filled from the shared
-// base values, then prints C's first element, last element and the time (ms).
+// Runs one matmul_* function on its own n x n managed matrices A, B, C of type
+// T, filled from the shared random base values (converted to T), then prints
+// C's first element, last element and the time (ms).
 template <typename T>
 void run(void (*matmul_fn)(const T*, const T*, T*, unsigned int, unsigned int),
-         const std::vector<int8_t>& baseA, const std::vector<int8_t>& baseB, unsigned int n,
+         const std::vector<float>& baseA, const std::vector<float>& baseB, unsigned int n,
          unsigned int block_dim) {
     const size_t count = static_cast<size_t>(n) * n;
     const size_t bytes = count * sizeof(T);
@@ -48,9 +50,11 @@ void run(void (*matmul_fn)(const T*, const T*, T*, unsigned int, unsigned int),
     CUDA_CHECK(cudaMallocManaged(&B, bytes));
     CUDA_CHECK(cudaMallocManaged(&C, bytes));
 
+    // float: used as is; double: exact widening; int: truncated toward zero.
     for (size_t i = 0; i < count; ++i) {
         A[i] = static_cast<T>(baseA[i]);
         B[i] = static_cast<T>(baseB[i]);
+        C[i] = static_cast<T>(0);
     }
 
     // Move the matrices to the GPU before timing, so page migration is not
@@ -75,7 +79,16 @@ void run(void (*matmul_fn)(const T*, const T*, T*, unsigned int, unsigned int),
     float ms = 0.0f;
     CUDA_CHECK(cudaEventElapsedTime(&ms, start, stop));
 
-    std::cout << C[0] << "\n" << C[count - 1] << "\n" << ms << "\n";
+    // float/double elements are printed with fixed decimals;
+    // int elements and the time use the default format.
+    if constexpr (std::is_floating_point_v<T>) {
+        std::cout << std::fixed << std::setprecision(6) << C[0] << "\n"
+                  << C[count - 1] << "\n"
+                  << std::defaultfloat;
+    } else {
+        std::cout << C[0] << "\n" << C[count - 1] << "\n";
+    }
+    std::cout << ms << "\n";
 
     CUDA_CHECK(cudaEventDestroy(start));
     CUDA_CHECK(cudaEventDestroy(stop));
@@ -97,17 +110,20 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    // The same small random integers in [-2, 2] are used for all three types,
-    // so int, float and double must print identical first/last elements
-    // (every partial sum stays exactly representable in float).
+    // Random floats in [-100, 100], generated once. Each type gets its own
+    // matrices filled from these: float uses them directly, double gets an
+    // exact copy (so float and double results should agree closely), and int
+    // gets them truncated to integers in [-99, 99]. The wide range keeps the
+    // truncated int values varied; the largest possible int sum,
+    // 99 * 99 * 2^14 (about 1.6e8), is well below INT_MAX.
     const size_t count = static_cast<size_t>(n) * n;
     std::mt19937 rng(std::random_device{}());
-    std::uniform_int_distribution<int> dist(-2, 2);
-    std::vector<int8_t> baseA(count);
-    std::vector<int8_t> baseB(count);
+    std::uniform_real_distribution<float> dist(-100.0f, 100.0f);
+    std::vector<float> baseA(count);
+    std::vector<float> baseB(count);
     for (size_t i = 0; i < count; ++i) {
-        baseA[i] = static_cast<int8_t>(dist(rng));
-        baseB[i] = static_cast<int8_t>(dist(rng));
+        baseA[i] = dist(rng);
+        baseB[i] = dist(rng);
     }
 
     // Untimed warm-up on a 1x1 matrix: the first kernel launch in a process
